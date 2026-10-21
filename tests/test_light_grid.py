@@ -55,7 +55,7 @@ def test_light_menu_lists_toggle_brightness_temperature_history():
     view = nav._build_key_map()
     assert view[0].kind is ActionKind.BACK
     targets = [a.data["target"] for a in view.values() if a.kind is ActionKind.MENU_ITEM]
-    assert targets == ["toggle", "brightness", "temperature", "history"]
+    assert targets == ["toggle", "brightness", "temperature", "history", "favorite"]
 
 
 def test_plain_light_menu_is_toggle_and_history():
@@ -63,7 +63,7 @@ def test_plain_light_menu_is_toggle_and_history():
     nav, _ = _nav(_plain_light())
     nav.stack = [Frame(FrameKind.HOME), Frame(FrameKind.ENTITY_MENU, entity=_plain_light())]
     targets = [a.data["target"] for a in nav._build_key_map().values() if a.kind is ActionKind.MENU_ITEM]
-    assert targets == ["toggle", "history"]
+    assert targets == ["toggle", "history", "favorite"]
 
 
 def test_menu_toggle_item_toggles_and_stays():

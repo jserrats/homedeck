@@ -93,6 +93,12 @@ def _nav(logbook=LOGBOOK):
     return nav, room
 
 
+def _press_history_tile(nav):
+    key = next(k for k, a in nav.key_map.items()
+               if a.kind is ActionKind.MENU_ITEM and a.data["target"] == "history")
+    nav.handle_press(key, True)
+
+
 @requires_assets
 def test_long_press_switch_opens_history(monkeypatch):
     clock = {"t": 100.0}
@@ -110,12 +116,13 @@ def test_long_press_switch_opens_history(monkeypatch):
     assert calls == [("switch", "toggle", "switch.fan", {})]
     assert nav.stack[-1].kind is FrameKind.ROOM
 
-    # long press: a switch's only options are Toggle + History, so it goes
-    # straight to the history view (single press already toggles)
+    # long press opens the menu (Toggle + History + Pin); History opens the logbook
     clock["t"] += 1.0
     nav.handle_press(key, True)
     clock["t"] += 1.0
     nav.handle_press(key, False)
+    assert nav.stack[-1].kind is FrameKind.ENTITY_MENU
+    _press_history_tile(nav)
     assert nav.stack[-1].kind is FrameKind.HISTORY
     view = nav._build_key_map()
     assert view[0].kind is ActionKind.BACK
@@ -142,4 +149,6 @@ def test_long_press_binary_sensor_opens_history(monkeypatch):
     nav.handle_press(key, True)
     clock["t"] += 1.0
     nav.handle_press(key, False)
+    assert nav.stack[-1].kind is FrameKind.ENTITY_MENU
+    _press_history_tile(nav)
     assert nav.stack[-1].kind is FrameKind.HISTORY

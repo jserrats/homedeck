@@ -52,6 +52,7 @@ GRAPH_ACCENT = (125, 200, 247)   # sensor graph line (sky blue, matches weather)
 GRAPH_GRID = (52, 52, 60)        # faint horizontal gridlines behind the plot
 DOT_LIGHT = (255, 210, 0)        # room indicator: a light is on (yellow)
 DOT_PRESENCE = (168, 85, 247)    # room indicator: presence detected (purple)
+FAVORITE_BORDER = (249, 200, 218)  # pinned entity: border around its key (very light pink)
 
 # Icons for common HA climate preset modes (falls back to a generic tuner).
 PRESET_ICONS = {
@@ -140,7 +141,7 @@ class KeyRenderer:
             return CLIMATE_ICON  # active fan / climate -> sky blue
         return entity.icon_color() or STATUS_COLORS[entity.status]
 
-    def device(self, entity: DeviceEntity) -> Image.Image:
+    def device(self, entity: DeviceEntity, favorite: bool = False) -> Image.Image:
         img, draw = self._canvas()
         unavailable = entity.status is Status.UNAVAILABLE
         # Unavailable devices keep a readable dim icon and get a warning badge
@@ -176,7 +177,14 @@ class KeyRenderer:
             self._draw_warning_badge(draw)
         elif entity.is_off:
             self._draw_off_bar(draw, cy=icon_cy, size=icon_size)
+        if favorite:
+            self._draw_favorite_border(draw)
         return img
+
+    def _draw_favorite_border(self, draw) -> None:
+        """A light pink frame marking a pinned (favorite) entity."""
+        draw.rectangle([1, 1, self.w - 2, self.h - 2], outline=FAVORITE_BORDER,
+                       width=max(2, int(self.h * 0.03)))
 
     def _draw_off_bar(self, draw, cy: float | None = None, size: float | None = None) -> None:
         """A grey diagonal bar across the icon marking an off device.
@@ -226,7 +234,8 @@ class KeyRenderer:
             return "play"
         return None
 
-    def media_device(self, entity: DeviceEntity, art: Image.Image | None = None) -> Image.Image:
+    def media_device(self, entity: DeviceEntity, art: Image.Image | None = None,
+                     favorite: bool = False) -> Image.Image:
         """A media player's room tile. With artwork it's the miniature (cover-fit)
         with the title on a dark strip and a play/pause badge; otherwise a normal
         status-colored icon + name."""
@@ -241,6 +250,8 @@ class KeyRenderer:
             if glyph:
                 draw.text((3, 1), icons.glyph(glyph), font=self._icon_font(int(self.h * 0.26)),
                           fill=(255, 255, 255), anchor="lt")
+            if favorite:
+                self._draw_favorite_border(draw)
             return img
         img, draw = self._canvas()
         icon_name = icons.resolve_icon_name(entity.domain, entity.device_class, entity.explicit_icon,
@@ -248,6 +259,8 @@ class KeyRenderer:
         self._draw_glyph(draw, icons.glyph(icon_name), size=int(self.h * 0.46), cy=int(self.h * 0.38),
                          color=self._icon_color_for(entity))
         self._draw_label(draw, entity.name, y=int(self.h * 0.66), size=13)
+        if favorite:
+            self._draw_favorite_border(draw)
         return img
 
     def media_art_tile(self, entity: DeviceEntity, art: Image.Image | None, cell: tuple[int, int]) -> Image.Image:

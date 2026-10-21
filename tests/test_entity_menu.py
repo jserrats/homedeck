@@ -48,23 +48,23 @@ def _view(entity, kind):
     return nav._build_key_map()
 
 
-def test_plain_fan_has_toggle_and_history():
-    # a fan with no speed control doesn't reach the FAN view; its button-menu
-    # (Toggle + History) is history-only, so a long press goes straight to History.
+def test_plain_fan_has_toggle_history_and_pin():
+    # a fan with no speed control doesn't reach the FAN view; it gets the
+    # button-menu (Toggle + History + Pin).
     fan = DeviceEntity("fan.c", "C", "fan", "on", attributes={})
-    assert _menu_targets(fan) == ["toggle", "history"]
+    assert _menu_targets(fan) == ["toggle", "history", "favorite"]
 
 
-def test_text_sensor_menu_is_history_only():
+def test_text_sensor_menu_is_history_and_pin():
     # a read-only sensor can't be toggled, so no Toggle option -- and a text
     # reading has nothing to plot, so no Graph either
     sensor = DeviceEntity("sensor.washer", "Washer", "sensor", "running")
-    assert _menu_targets(sensor) == ["history"]
+    assert _menu_targets(sensor) == ["history", "favorite"]
 
 
 def test_numeric_sensor_menu_offers_a_graph():
     sensor = DeviceEntity("sensor.t", "T", "sensor", "21", attributes={"unit_of_measurement": "°C"})
-    assert _menu_targets(sensor) == ["graph", "history"]
+    assert _menu_targets(sensor) == ["graph", "history", "favorite"]
 
 
 # -- fan / cover open a combined control view directly ------------------------
@@ -100,7 +100,7 @@ def test_fan_view_without_presets_uses_a_speed_picker_button():
     fan = DeviceEntity("fan.b", "B", "fan", "on", attributes={"supported_features": 1, "percentage": 40})
     view = _view(fan, FrameKind.FAN)
     targets = [a.data["target"] for a in view.values() if a.kind is ActionKind.MENU_ITEM]
-    assert targets == ["toggle", "fan_speed", "history"]
+    assert targets == ["toggle", "fan_speed", "history", "favorite"]
     # the Speed button opens the full-screen percentage picker
     nav, _ = _nav(fan)
     nav._dispatch_menu_target(fan, "fan_speed")
@@ -188,7 +188,7 @@ def test_sensor_long_press_opens_menu_short_press_noop(monkeypatch):
     clock["t"] += 1.0
     nav.handle_press(key, False)          # long press: Graph + History -> the menu
     assert nav.stack[-1].kind is FrameKind.ENTITY_MENU
-    assert _menu_targets(sensor) == ["graph", "history"]
+    assert _menu_targets(sensor) == ["graph", "history", "favorite"]
 
 
 @requires_assets

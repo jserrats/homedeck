@@ -12,8 +12,9 @@ controls"** hint so you know the long-press is armed. Most controllable types op
 control view** where every control sits on the first screen alongside a single **History** tile
 (that opens the full-screen timeline when pressed). Lights are the exception — their pickers each
 need the whole screen — so they open a small **menu of buttons** instead; a **numeric sensor**
-offers **Graph** and **History**, and every other read-only entity (text sensors, buttons…) skips
-straight to History.
+offers **Graph** and **History**, and every other read-only entity (text sensors, buttons…) or
+plain toggle opens the same small menu with **History** (plus **Toggle** when it has one). Every
+long-press view also ends with a **Pin** tile (see **Favorites** below).
 
 - **Lights** — a menu with **Brightness**, **Color** and **Warmth** (only those the light
   supports), plus **Toggle**. Each opens a full-deck picker: a brightness scale (10→100%) in the
@@ -73,6 +74,10 @@ straight to History.
   falling back to the **raw state history** for sensors that keep no statistics; short windows
   read the raw history directly. Gaps in the recording stay gaps — the line breaks rather than
   bridging them. The chart is a snapshot taken when you open it; tap a window to refresh.
+- **Favorites** (any entity) — press **Pin** in an entity's long-press view and it moves to the
+  **front of its section** of the room (controls, sensor band, or automations & scripts page),
+  with a **light pink border** around its key. Pinned entities keep Home Assistant's order among
+  themselves; **Unpin** puts it back. Favorites persist to the state file (`"favorites"`).
 - **History** (any entity) — opens a fullscreen timeline of recent state changes from the HA
   logbook, newest first, each showing the **clock time**, the new state, and **what triggered
   it** (an automation, a user, or another entity). Times use Home Assistant's own timezone (read

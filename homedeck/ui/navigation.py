@@ -246,6 +246,11 @@ class Navigation:
         self._enabled_calendars: set[str] | None = (
             {str(eid) for eid in saved_calendars} if isinstance(saved_calendars, list) else None
         )
+        # Pinned entities, shown first in their room section with a pink border.
+        saved_favorites = state.load().get("favorites")
+        self._favorites: set[str] = (
+            {str(eid) for eid in saved_favorites} if isinstance(saved_favorites, list) else set()
+        )
 
     # -- rendering ----------------------------------------------------------
 
@@ -318,9 +323,11 @@ class Navigation:
         if action.kind is ActionKind.RESERVED_BLANK:
             return self.renderer.reserved_blank()
         if action.kind is ActionKind.ENTITY:
+            favorite = self._shows_favorite(action)
             if action.entity.is_media_player:
-                return self.renderer.media_device(action.entity, self._media_art_for(action.entity))
-            return self.renderer.device(action.entity)
+                return self.renderer.media_device(action.entity, self._media_art_for(action.entity),
+                                                  favorite=favorite)
+            return self.renderer.device(action.entity, favorite=favorite)
         if action.kind is ActionKind.MEDIA_ART:
             cell = tuple((action.data or {}).get("cell", (1, 1)))
             return self.renderer.media_art_tile(action.entity, self._media_art_for(action.entity), cell)
@@ -340,6 +347,9 @@ class Navigation:
             d = action.data or {}
             if d.get("target") == "toggle":  # the Toggle tile reflects the live status
                 return self.renderer.toggle_button(action.entity)
+            if d.get("target") == "favorite":  # highlighted while the entity is pinned
+                return self.renderer.option_button(d["icon"], d["label"], renderer_mod.FAVORITE_BORDER,
+                                                   active=self.is_favorite(action.entity))
             return self.renderer.option_button(d["icon"], d["label"], renderer_mod.ROOM_ACCENT)
         if action.kind is ActionKind.PICKER_CELL:
             return self._render_picker_cell(action.data or {})
@@ -493,6 +503,14 @@ class Navigation:
         return Action(ActionKind.MENU_ITEM, entity=entity,
                       data={"target": "history", "label": "History", "icon": "history"})
 
+    def _pin_tile(self, entity: DeviceEntity | None) -> Action:
+        """A Pin/Unpin tile: pins the entity to the front of its room section."""
+        pinned = self.is_favorite(entity)
+        return Action(ActionKind.MENU_ITEM, entity=entity, data={
+            "target": "favorite", "label": "Unpin" if pinned else "Pin",
+            "icon": "star" if pinned else "star-outline",
+        })
+
     def _preset_buttons(self, entity: DeviceEntity | None) -> list[Action]:
         """One preset-mode button per ``preset_modes`` (fan or thermostat); the
         active preset is highlighted. Tapping applies it and stays in the view."""
@@ -516,7 +534,7 @@ class Navigation:
             result[key] = tile
 
     def _timer_key_map(self, frame: Frame) -> dict[int, Action]:
-        """Timer controls: Back, remaining-time status, Pause/Resume, Cancel, Finish, History."""
+        """Timer controls: Back, remaining-time status, Pause/Resume, Cancel, Finish, History, Pin."""
         entity = frame.entity
         state = (entity.state or "").lower() if entity else ""
         if state == "active":
@@ -536,11 +554,12 @@ class Navigation:
             4: Action(ActionKind.TIMER_ACTION, entity=entity,
                       data={"service": "finish", "label": "Finish", "icon": "flag-checkered", "color": renderer_mod.WEATHER_ACCENT}),
             5: self._history_tile(entity),
+            6: self._pin_tile(entity),
         }
 
     def _climate_detail_key_map(self, frame: Frame) -> dict[int, Action]:
         """Thermostat controls: Back, a target/current-temp status, −/+ whole-degree
-        set-point buttons, an on/off toggle, then the preset modes and History."""
+        set-point buttons, an on/off toggle, then the preset modes, History and Pin."""
         entity = frame.entity
         result = {
             0: Action(ActionKind.BACK),
@@ -551,12 +570,13 @@ class Navigation:
                       data={"label": "+1°", "icon": "thermometer-plus"}),
             4: Action(ActionKind.CLIMATE_POWER, entity=entity),
         }
-        self._place(result, self._preset_buttons(entity) + [self._history_tile(entity)], start=5)
+        self._place(result, self._preset_buttons(entity) + [self._history_tile(entity), self._pin_tile(entity)],
+                    start=5)
         return result
 
     def _fan_key_map(self, frame: Frame) -> dict[int, Action]:
         """Fan controls: Back, Toggle, the speed presets (or a Speed picker button
-        when the fan only exposes a percentage), then History."""
+        when the fan only exposes a percentage), then History and Pin."""
         entity = frame.entity
         result = {
             0: Action(ActionKind.BACK),
@@ -568,11 +588,11 @@ class Navigation:
         else:
             speed = [Action(ActionKind.MENU_ITEM, entity=entity,
                             data={"target": "fan_speed", "label": "Speed", "icon": "fan-speed-1"})]
-        self._place(result, speed + [self._history_tile(entity)], start=2)
+        self._place(result, speed + [self._history_tile(entity), self._pin_tile(entity)], start=2)
         return result
 
     def _automation_key_map(self, frame: Frame) -> dict[int, Action]:
-        """Automation controls: Back, the enabled/disabled toggle, Run, History.
+        """Automation controls: Back, the enabled/disabled toggle, Run, History, Pin.
 
         A single press on the key already toggles it; Run is the action that
         needs a view of its own (nothing on the key could hint at it).
@@ -588,11 +608,11 @@ class Navigation:
                 "call": entity.automation_trigger_call(), "label": "Run", "icon": "play",
                 "color": renderer_mod.SECURE, "active": False, "close": False,
             })
-        self._place(result, [self._history_tile(entity)], start=3)
+        self._place(result, [self._history_tile(entity), self._pin_tile(entity)], start=3)
         return result
 
     def _script_key_map(self, frame: Frame) -> dict[int, Action]:
-        """Script controls: Back, Run, Cancel while a run is in progress, History.
+        """Script controls: Back, Run, Cancel while a run is in progress, History, Pin.
 
         A script has no enabled/disabled state to toggle, so the single press is
         the run itself; this view spells out the two halves of it (and reaches
@@ -611,7 +631,7 @@ class Navigation:
                     "call": entity.script_cancel_call(), "label": "Cancel", "icon": "stop",
                     "color": renderer_mod.UNAVAILABLE, "active": False, "close": False,
                 }))
-        self._place(result, tiles + [self._history_tile(entity)], start=2)
+        self._place(result, tiles + [self._history_tile(entity), self._pin_tile(entity)], start=2)
         return result
 
     def _entity_menu_key_map(self, frame: Frame) -> dict[int, Action]:
@@ -620,12 +640,12 @@ class Navigation:
         return layout_page(options, self.display.key_count, {0: Action(ActionKind.BACK)}, frame.page)
 
     def _entity_menu_options(self, entity: DeviceEntity | None) -> list[Action]:
-        """Capability tiles for the button-menu (History is always last).
+        """Capability tiles for the button-menu (History then Pin always close it).
 
-        Only lights and locks use this menu: their controls each need the whole
-        screen (light pickers) or fire directly (lock). Every other controllable
-        type opens a combined control view directly on long press
-        (see ``_open_entity_menu``); read-only entities skip straight to History.
+        Lights, locks, sensors and plain toggles use this menu: light controls
+        each need the whole screen (pickers) and a lock's fire directly. Every
+        other controllable type opens a combined control view directly on long
+        press (see ``_open_entity_menu``).
         """
         def item(target: str, label: str, icon: str) -> Action:
             return Action(ActionKind.MENU_ITEM, entity=entity,
@@ -648,6 +668,7 @@ class Navigation:
             if entity.is_numeric_sensor:
                 opts.append(item("graph", "Graph", "chart-line"))
         opts.append(item("history", "History", "history"))
+        opts.append(self._pin_tile(entity))
         return opts
 
     def _picker_key_map(self, frame: Frame) -> dict[int, Action]:
@@ -729,11 +750,12 @@ class Navigation:
 
         history = Action(ActionKind.MENU_ITEM, entity=entity,
                          data={"target": "history", "label": "History", "icon": "history"})
+        pin = self._pin_tile(entity)
 
         if entity is None or cols < 3 or rows < 3:  # too small for the mosaic: flat fallback
             result = {0: Action(ActionKind.BACK)}
             for i, action in enumerate([Action(ActionKind.MEDIA_ART, entity=entity, data={"cell": [1, 1]})]
-                                       + transport + volume + [history]):
+                                       + transport + volume + [history, pin]):
                 if 1 + i < key_count:
                     result[1 + i] = action
             return result
@@ -746,6 +768,7 @@ class Navigation:
             result[3 * cols + c] = Action(ActionKind.MEDIA_TEXT, entity=entity, data={"field": field})
         result[3] = Action(ActionKind.BACK)   # nav column, beside the artwork
         result[cols + 3] = history
+        result[2 * cols + 3] = pin
         # Transport on one line, volume on the next: below the metadata (portrait) or to the right.
         if rows >= 6:
             transport_start, volume_start = 4 * cols, 5 * cols
@@ -759,7 +782,7 @@ class Navigation:
 
     def _alarm_key_map(self, frame: Frame) -> dict[int, Action]:
         """Alarm panel: Back, a status tile, then Disarm + the supported arm
-        modes (the active one highlighted), and History."""
+        modes (the active one highlighted), History and Pin."""
         entity = frame.entity
         result: dict[int, Action] = {0: Action(ActionKind.BACK), 1: Action(ActionKind.ALARM_STATUS, entity=entity)}
         if entity is None:
@@ -782,6 +805,7 @@ class Navigation:
                                     renderer_mod.SECURE, active=state == f"armed_{mode}"))
         buttons.append(Action(ActionKind.MENU_ITEM, entity=entity,
                               data={"target": "history", "label": "History", "icon": "history"}))
+        buttons.append(self._pin_tile(entity))
 
         for i, action in enumerate(buttons):
             key = 2 + i
@@ -792,7 +816,7 @@ class Navigation:
 
     def _cover_actions_key_map(self, frame: Frame) -> dict[int, Action]:
         """Cover controls: Back, Open / Stop / Close (these supersede a plain
-        toggle), then Position (when supported) and History."""
+        toggle), then Position (when supported), History and Pin."""
         entity = frame.entity
         eid = entity.entity_id if entity else ""
 
@@ -812,6 +836,7 @@ class Navigation:
             trailing.append(Action(ActionKind.MENU_ITEM, entity=entity,
                                    data={"target": "position", "label": "Position", "icon": "arrow-expand-vertical"}))
         trailing.append(self._history_tile(entity))
+        trailing.append(self._pin_tile(entity))
         self._place(result, trailing, start=4)
         return result
 
@@ -988,6 +1013,11 @@ class Navigation:
                     if e.is_controllable and not e.is_routine]
         readouts = [Action(ActionKind.ENTITY, entity=e) for e in entities if not e.is_controllable]
         routines = [Action(ActionKind.ENTITY, entity=e) for e in entities if e.is_routine]
+        if room is not None and not room.is_dynamic:
+            # Favorites lead their own section; the sort is stable, so HA's order
+            # holds within the pinned and unpinned groups.
+            for section in (controls, readouts, routines):
+                section.sort(key=lambda a: not self.is_favorite(a.entity))
 
         cols = getattr(self.display, "cols", 0)
         if not cols:  # no grid info: fall back to a flat sequential layout
@@ -1290,7 +1320,8 @@ class Navigation:
 
     def _menu_is_history_only(self, options: list[Action]) -> bool:
         """True when the menu offers nothing beyond Toggle and/or History — in
-        that case the long press goes straight to the history view."""
+        that case the long press goes straight to the history view. Every menu
+        now carries a Pin tile too, so in practice this no longer triggers."""
         return {o.data["target"] for o in options} <= {"toggle", "history"}
 
     @staticmethod
@@ -1303,9 +1334,8 @@ class Navigation:
 
     def _open_entity_menu(self, entity: DeviceEntity) -> None:
         """Open the long press view. Most controllable types open a combined
-        control view directly; lights/locks open the button-menu; entities whose
-        only options are Toggle/History go straight to history (single press
-        still toggles)."""
+        control view directly; everything else opens the button-menu (single
+        press still toggles)."""
         if entity.is_media_player:
             self._push(Frame(FrameKind.MEDIA, entity=entity))
         elif entity.is_alarm:
@@ -1333,6 +1363,8 @@ class Navigation:
             self._invoke(entity)  # same as a single press; stays in the view (tile updates live)
         elif target == "history":
             self._open_history(entity)
+        elif target == "favorite":
+            self._toggle_favorite(entity)  # stays in the view; the tile flips to Pin/Unpin
         elif target == "graph":
             self._open_graph(entity)
         elif target == "brightness":
@@ -1399,6 +1431,29 @@ class Navigation:
             self._enabled_calendars = ids
             self._calendar_shown = ""  # force the home tile to repaint on the way back
         state.save({**state.load(), "calendars": sorted(ids)})
+        self.render()
+
+    def is_favorite(self, entity: DeviceEntity | None) -> bool:
+        return entity is not None and entity.entity_id in self._favorites
+
+    def _shows_favorite(self, action: Action) -> bool:
+        """Only real room views mark favorites (not Security/Climate/Lights On)."""
+        frame = self.stack[-1]
+        return (frame.kind is FrameKind.ROOM and frame.room is not None
+                and not frame.room.is_dynamic and self.is_favorite(action.entity))
+
+    def _toggle_favorite(self, entity: DeviceEntity | None) -> None:
+        """Pin/unpin an entity and persist the choice."""
+        if entity is None:
+            return
+        with self._lock:
+            ids = set(self._favorites)
+            if entity.entity_id in ids:
+                ids.discard(entity.entity_id)
+            else:
+                ids.add(entity.entity_id)
+            self._favorites = ids
+        state.save({**state.load(), "favorites": sorted(ids)})
         self.render()
 
     def _open_history(self, entity: DeviceEntity) -> None:
@@ -1629,7 +1684,7 @@ class Navigation:
                     entity = action.entity
                     if (action.kind is ActionKind.ENTITY and entity is not None
                             and entity.is_timer and (entity.state or "").lower() == "active"):
-                        self.display.set_image(key, self.renderer.device(entity))
+                        self.display.set_image(key, self._image_for(action))
             elif frame.kind is FrameKind.TIMER:
                 entity = frame.entity
                 if entity is not None and (entity.state or "").lower() == "active":

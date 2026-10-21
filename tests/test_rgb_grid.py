@@ -39,12 +39,12 @@ def _menu(entity):
 
 def test_rgb_menu_includes_color():
     targets = [a.data["target"] for a in _menu(_rgb_light()).values() if a.kind is ActionKind.MENU_ITEM]
-    assert targets == ["toggle", "brightness", "color", "temperature", "history"]
+    assert targets == ["toggle", "brightness", "color", "temperature", "history", "favorite"]
 
 
 def test_temp_only_menu_has_no_color():
     targets = [a.data["target"] for a in _menu(_temp_light()).values() if a.kind is ActionKind.MENU_ITEM]
-    assert targets == ["toggle", "brightness", "temperature", "history"]
+    assert targets == ["toggle", "brightness", "temperature", "history", "favorite"]
 
 
 # -- color picker -------------------------------------------------------------

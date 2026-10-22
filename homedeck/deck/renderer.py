@@ -182,9 +182,9 @@ class KeyRenderer:
         return img
 
     def _draw_favorite_border(self, draw) -> None:
-        """A light pink frame marking a pinned (favorite) entity."""
-        draw.rectangle([1, 1, self.w - 2, self.h - 2], outline=FAVORITE_BORDER,
-                       width=max(2, int(self.h * 0.03)))
+        """A light pink frame marking a pinned (favorite) entity, rounded to follow the key's shape."""
+        draw.rounded_rectangle([1, 1, self.w - 2, self.h - 2], radius=int(self.h * 0.18),
+                               outline=FAVORITE_BORDER, width=max(2, int(self.h * 0.03)))
 
     def _draw_off_bar(self, draw, cy: float | None = None, size: float | None = None) -> None:
         """A grey diagonal bar across the icon marking an off device.

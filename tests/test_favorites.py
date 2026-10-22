@@ -209,7 +209,9 @@ def _edge_is_pink(img):
 def test_device_favorite_draws_a_pink_border():
     r = KeyRenderer((96, 96))
     lamp = DeviceEntity("light.lamp", "Lamp", "light", "on")
-    assert _edge_is_pink(r.device(lamp, favorite=True))
+    img = r.device(lamp, favorite=True)
+    assert _edge_is_pink(img)
+    assert img.getpixel((2, 2)) != renderer_mod.FAVORITE_BORDER  # rounded corner, like the key
     assert not _edge_is_pink(r.device(lamp))
 
 

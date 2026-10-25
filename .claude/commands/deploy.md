@@ -15,7 +15,7 @@ truth for what runs there.
 
 | | |
 |---|---|
-| SSH host | `pi` → `pi-we-071.iot` (`~/.jserrats/ssh/common.conf`) |
+| SSH host | `071` → `pi-we-071.iot` (`~/.jserrats/ssh/common.conf`) |
 | Deploy dir | `/home/jserrats/homedeck` |
 | Image | `ghcr.io/jserrats/homedeck:latest` |
 | Container | `homedeck` |
@@ -57,7 +57,7 @@ doing, since pushing is what queues the build.
 4. **Pull and restart** (takes a couple of minutes on the pi's connection):
 
    ```
-   ssh pi 'cd /home/jserrats/homedeck && sudo -n docker compose pull && sudo -n docker compose up -d'
+   ssh 071 'cd /home/jserrats/homedeck && sudo -n docker compose pull && sudo -n docker compose up -d'
    ```
 
 5. **Verify the new image is actually what's running.** A successful `up -d` does not prove
@@ -65,8 +65,8 @@ doing, since pushing is what queues the build.
    you deployed:
 
    ```
-   ssh pi 'sudo -n docker inspect --format "{{index .Config.Labels \"org.opencontainers.image.revision\"}} running={{.State.Running}} restarts={{.RestartCount}}" homedeck'
-   ssh pi 'cd /home/jserrats/homedeck && sudo -n docker compose logs --tail 25'
+   ssh 071 'sudo -n docker inspect --format "{{index .Config.Labels \"org.opencontainers.image.revision\"}} running={{.State.Running}} restarts={{.RestartCount}}" homedeck'
+   ssh 071 'cd /home/jserrats/homedeck && sudo -n docker compose logs --tail 25'
    ```
 
    Expect the label to equal the deployed SHA, `running=true`, `restarts=0`, and empty logs

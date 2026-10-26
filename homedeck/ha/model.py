@@ -51,6 +51,9 @@ MEDIA_NEXT_TRACK = 32
 MEDIA_VOLUME_STEP = 1024
 MEDIA_STOP = 4096
 
+# Cameras: a press opens a live view of their snapshot (entity_picture).
+CAMERA_DOMAIN = "camera"
+
 # Sirens: sounding or quiet. They join the alarm panels in the Security folder.
 SIREN_DOMAIN = "siren"
 
@@ -75,7 +78,7 @@ HISTORY_DOMAINS = frozenset({"switch", "binary_sensor"})
 DISPLAY_DOMAINS = frozenset({"sensor", "binary_sensor", "climate"})
 CONTROLLABLE_DOMAINS = (
     TOGGLE_DOMAINS | {LOCK_DOMAIN} | BUTTON_DOMAINS | {TIMER_DOMAIN}
-    | {"climate", MEDIA_PLAYER_DOMAIN, ALARM_DOMAIN, AUTOMATION_DOMAIN, SCRIPT_DOMAIN}
+    | {"climate", MEDIA_PLAYER_DOMAIN, ALARM_DOMAIN, AUTOMATION_DOMAIN, SCRIPT_DOMAIN, CAMERA_DOMAIN}
 )
 IN_SCOPE_DOMAINS = CONTROLLABLE_DOMAINS | DISPLAY_DOMAINS
 
@@ -320,6 +323,10 @@ class DeviceEntity:
             if state in ("paused", "buffering"):
                 return Status.PENDING
             return Status.OFF  # idle / off / standby / on
+        if self.domain == CAMERA_DOMAIN:
+            if state in UNAVAILABLE_STATES:
+                return Status.UNAVAILABLE
+            return Status.ON if state in ("recording", "streaming") else Status.OFF  # idle
         if self.domain == ALARM_DOMAIN:
             if state in UNAVAILABLE_STATES:
                 return Status.UNAVAILABLE
@@ -610,7 +617,7 @@ class DeviceEntity:
 
     @property
     def entity_picture(self) -> str | None:
-        """Relative URL of the current media artwork, if any."""
+        """Relative URL of the current media artwork (or camera snapshot), if any."""
         pic = self.attributes.get("entity_picture")
         return str(pic) if pic else None
 
@@ -650,6 +657,12 @@ class DeviceEntity:
 
     def volume_mute_call(self, mute: bool) -> tuple[str, str, str, dict]:
         return self.media_service_call("volume_mute", {"is_volume_muted": mute})
+
+    # -- camera --------------------------------------------------------------
+
+    @property
+    def is_camera(self) -> bool:
+        return self.domain == CAMERA_DOMAIN
 
     # -- alarm control panel ------------------------------------------------
 

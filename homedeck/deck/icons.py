@@ -77,6 +77,7 @@ DOMAIN_ICONS: dict[str, str] = {
     "media_player": "cast",
     "alarm_control_panel": "shield-home-outline",
     "siren": "bullhorn",
+    "camera": "cctv",
     "automation": "robot",
     "script": "script-text",
 }

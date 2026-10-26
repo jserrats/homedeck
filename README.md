@@ -5,7 +5,7 @@ Control [Home Assistant](https://www.home-assistant.io/) from an **Elgato Stream
 Each Home Assistant **Area** becomes a folder on the deck. Open a room and its keys are
 auto-populated with that area's devices. A **single press** does the obvious thing (toggle a
 light/switch/fan/cover, lock/unlock a lock, fire a button, pause/resume a timer, turn a
-thermostat on/off, play/pause a media player, arm/disarm an alarm, enable/disable an
+thermostat on/off, play/pause a media player, show a camera, arm/disarm an alarm, enable/disable an
 automation), and a **long press** (hold ≈0.5 s) opens the entity's
 **controls**, tailored to what it supports. Hold and the key shows a blue **"Release for
 controls"** hint so you know the long-press is armed. Most controllable types open a **combined
@@ -45,6 +45,11 @@ long-press view also ends with a **Pin** tile (see **Favorites** below).
   buttons on one line** (previous / play-pause / next / stop) and the **volume settings on another**
   (down / mute / up, plus the current level) — each trimmed to what the player supports — and a
   History tile.
+- **Cameras** — the key shows the camera's **latest snapshot** (refreshed every ~10 s) with its
+  name; any press opens the **camera view**: the snapshot spread across the deck, letterboxed so
+  the whole frame stays visible, and refreshed about once a second while it's open, beside Back,
+  History and Pin. Snapshots come from Home Assistant's camera proxy, so this is a series of
+  stills rather than a video stream.
 - **Buttons** (`button` / `input_button`) — a single press fires the button (`.press`). They're
   stateless, and rendered as a black icon with a white outline to look like a pressable key.
 - **Automations & scripts** — every room's automations and scripts get a **page of their own,

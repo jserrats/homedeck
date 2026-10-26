@@ -67,6 +67,11 @@ SETTINGS_AREA = "__settings__"
 # Hold at least this long for a press to count as a long press (e.g. open a lock).
 LONG_PRESS_S = 0.5
 
+# How old a camera snapshot may get before it is fetched again: near-live in the
+# camera view, a slow refresh for the room tiles.
+CAMERA_LIVE_S = 1.0
+CAMERA_TILE_S = 10.0
+
 
 class FrameKind(Enum):
     HOME = auto()
@@ -78,6 +83,7 @@ class FrameKind(Enum):
     FAN = auto()            # fan controls: toggle + speed presets / picker
     COVER_ACTIONS = auto()  # cover controls: toggle + open/stop/close + position
     MEDIA = auto()          # media player: now playing + transport + volume
+    CAMERA = auto()         # camera: its live snapshot across the deck
     ALARM = auto()          # alarm panel: disarm / arm modes
     AUTOMATION = auto()     # automation: enable/disable + run now
     SCRIPT = auto()         # script: run now / cancel a run in progress
@@ -137,6 +143,7 @@ class ActionKind(Enum):
     MEDIA_ART = auto()       # one cell of the 3x3 album-art mosaic (non-interactive)
     MEDIA_TEXT = auto()      # song / artist / album text tile (non-interactive)
     MEDIA_VOLUME = auto()    # volume level readout (non-interactive)
+    CAMERA_VIEW = auto()     # one cell of the camera snapshot mosaic (non-interactive)
     ALARM_STATUS = auto()    # alarm state display (non-interactive)
     BACK = auto()
     PAGE = auto()
@@ -210,6 +217,13 @@ class Navigation:
         self.tz = tz  # HA timezone for history clock labels (None = container local)
         self._media_art: dict[str, Image.Image] = {}   # entity_picture url -> decoded art
         self._art_inflight: set[str] = set()           # urls currently being fetched
+        # Camera snapshots are keyed by entity, not url: the proxy url stays the
+        # same for minutes while the picture behind it changes.
+        self._camera_snapshots: dict[str, Image.Image] = {}  # entity_id -> latest snapshot
+        self._camera_fetched: dict[str, float] = {}          # entity_id -> monotonic time of last fetch
+        self._camera_inflight: set[str] = set()              # entity_ids currently being fetched
+        # (entity_id, cols, rows) -> (snapshot, status, composed view): the mosaic is built once per snapshot
+        self._camera_views: dict[tuple[str, int, int], tuple[Image.Image | None, Status, Image.Image]] = {}
         # When floors exist, the home screen lists floor folders (+ unassigned
         # rooms); otherwise it lists rooms directly.
         self.floors = floors or []
@@ -327,6 +341,9 @@ class Navigation:
             if action.entity.is_media_player:
                 return self.renderer.media_device(action.entity, self._media_art_for(action.entity),
                                                   favorite=favorite)
+            if action.entity.is_camera:
+                return self.renderer.camera_device(
+                    action.entity, self._camera_snapshot(action.entity, CAMERA_TILE_S), favorite=favorite)
             return self.renderer.device(action.entity, favorite=favorite)
         if action.kind is ActionKind.MEDIA_ART:
             cell = tuple((action.data or {}).get("cell", (1, 1)))
@@ -341,6 +358,9 @@ class Navigation:
             return self.renderer.media_meta(caption, value)
         if action.kind is ActionKind.MEDIA_VOLUME:
             return self.renderer.media_volume(action.entity)
+        if action.kind is ActionKind.CAMERA_VIEW:
+            d = action.data or {}
+            return self.renderer.camera_tile(self._camera_view(action.entity, *d["size"]), tuple(d["cell"]))
         if action.kind is ActionKind.ALARM_STATUS:
             return self.renderer.alarm_status(action.entity)
         if action.kind is ActionKind.MENU_ITEM:
@@ -439,6 +459,61 @@ class Navigation:
         if image is not None:
             self.render()  # redraw so the artwork appears
 
+    def _camera_snapshot(self, entity: DeviceEntity, max_age: float) -> Image.Image | None:
+        """Latest snapshot for camera ``entity``; refetches it in the background
+        once it is older than ``max_age`` seconds.
+
+        Like the album art, never blocks the render: it returns whatever is
+        cached (None before the first snapshot) and redraws the camera's keys
+        when the new picture arrives.
+        """
+        url = entity.entity_picture
+        if not url or self.on_media_image is None:
+            return None
+        eid = entity.entity_id
+        with self._lock:
+            snapshot = self._camera_snapshots.get(eid)
+            fetched = self._camera_fetched.get(eid)
+            if eid in self._camera_inflight or (fetched is not None and time.monotonic() - fetched < max_age):
+                return snapshot
+            self._camera_inflight.add(eid)
+        threading.Thread(target=self._fetch_camera, args=(eid, url), name="camera", daemon=True).start()
+        return snapshot
+
+    def _fetch_camera(self, entity_id: str, url: str) -> None:
+        image: Image.Image | None = None
+        try:
+            data = self.on_media_image(url)
+            if data:
+                img = Image.open(io.BytesIO(data)).convert("RGB")
+                img.thumbnail((1280, 1280))  # plenty for the whole deck; keeps redraws cheap
+                image = img
+        except Exception as exc:  # noqa: BLE001 - snapshots are best-effort
+            logger.info("Camera snapshot fetch/decode failed for %s: %s", entity_id, exc)
+        with self._lock:
+            self._camera_inflight.discard(entity_id)
+            self._camera_fetched[entity_id] = time.monotonic()  # also spaces out retries after a failure
+            if image is None:
+                return
+            self._camera_snapshots[entity_id] = image
+            if self._disconnected:
+                return
+            for key, action in self.key_map.items():  # redraw only this camera's keys
+                if (action.kind in (ActionKind.ENTITY, ActionKind.CAMERA_VIEW)
+                        and action.entity is not None and action.entity.entity_id == entity_id):
+                    self.display.set_image(key, self._image_for(action))
+
+    def _camera_view(self, entity: DeviceEntity, cols: int, rows: int) -> Image.Image:
+        """The camera picture composed for a ``cols`` x ``rows`` block, cached per snapshot."""
+        snapshot = self._camera_snapshot(entity, CAMERA_LIVE_S)
+        key = (entity.entity_id, cols, rows)
+        cached = self._camera_views.get(key)
+        # The placeholder (no snapshot yet) shows the live status, so it keys on that too.
+        if cached is None or cached[0] is not snapshot or cached[1] is not entity.status:
+            cached = (snapshot, entity.status, self.renderer.camera_view(entity, snapshot, cols, rows))
+            self._camera_views[key] = cached
+        return cached[2]
+
     def _build_key_map(self) -> dict[int, Action]:
         frame = self.stack[-1]
         if frame.kind is FrameKind.ROOM:
@@ -457,6 +532,8 @@ class Navigation:
             return self._cover_actions_key_map(frame)
         if frame.kind is FrameKind.MEDIA:
             return self._media_key_map(frame)
+        if frame.kind is FrameKind.CAMERA:
+            return self._camera_key_map(frame)
         if frame.kind is FrameKind.ALARM:
             return self._alarm_key_map(frame)
         if frame.kind is FrameKind.AUTOMATION:
@@ -778,6 +855,40 @@ class Navigation:
             for i, action in enumerate(line):
                 if start + i < key_count:
                     result[start + i] = action
+        return result
+
+    def _camera_key_map(self, frame: Frame) -> dict[int, Action]:
+        """Camera: the snapshot spread over as many keys as fit, beside a nav
+        column (landscape) or above a nav row (portrait) with Back, History, Pin."""
+        entity = frame.entity
+        key_count = self.display.key_count
+        cols = getattr(self.display, "cols", 0) or key_count
+        rows = key_count // cols if cols else 1
+        nav = [Action(ActionKind.BACK), self._history_tile(entity), self._pin_tile(entity)]
+
+        def cell(r: int, c: int, width: int, height: int) -> Action:
+            return Action(ActionKind.CAMERA_VIEW, entity=entity, data={"cell": [r, c], "size": [width, height]})
+
+        if entity is None or cols < 2 or rows < 2:  # too small for a mosaic: flat fallback
+            result = {}
+            for i, action in enumerate([nav[0], cell(0, 0, 1, 1)] + nav[1:]):
+                if i < key_count:
+                    result[i] = action
+            return result
+
+        result: dict[int, Action] = {}
+        if cols > rows:  # landscape: nav down the first column, the picture fills the rest
+            width, height, left, top = cols - 1, rows, 1, 0
+            nav_keys = [r * cols for r in range(rows)]
+        else:  # portrait: a 16:9-ish band across the top, nav on the row below it
+            height = min(rows - 1, -(-cols * 9 // 16))
+            width, left, top = cols, 0, 0
+            nav_keys = [height * cols + c for c in range(cols)]
+        for r in range(height):
+            for c in range(width):
+                result[(top + r) * cols + left + c] = cell(r, c, width, height)
+        for key, action in zip(nav_keys, nav):
+            result[key] = action
         return result
 
     def _alarm_key_map(self, frame: Frame) -> dict[int, Action]:
@@ -1152,7 +1263,7 @@ class Navigation:
         if action.kind is ActionKind.ENTITY and action.entity is not None:
             entity = action.entity
             long = (time.monotonic() - start) >= LONG_PRESS_S
-            if long:
+            if long or entity.is_camera:  # a camera has nothing to toggle: any press shows it
                 self._open_entity_menu(entity)  # opens the options menu; view changes
             elif entity.is_controllable:
                 self._invoke(entity)
@@ -1226,10 +1337,10 @@ class Navigation:
                              ActionKind.TIMER_STATUS, ActionKind.CLIMATE_TEMP,
                              ActionKind.CLIMATE_STATUS, ActionKind.MEDIA_ART,
                              ActionKind.MEDIA_TEXT, ActionKind.MEDIA_VOLUME,
-                             ActionKind.ALARM_STATUS, ActionKind.CLOCK, ActionKind.DATE,
+                             ActionKind.CAMERA_VIEW, ActionKind.ALARM_STATUS, ActionKind.CLOCK, ActionKind.DATE,
                              ActionKind.CALENDAR_DAY, ActionKind.CALENDAR_EVENT,
                              ActionKind.GRAPH_CELL):
-            return  # forecast/history/graph/status/media-info/clock tiles are not interactive
+            return  # forecast/history/graph/status/media-info/camera/clock tiles are not interactive
         elif action.kind is ActionKind.GRAPH_RANGE:
             self._set_graph_range((action.data or {}).get("range"))
         elif action.kind is ActionKind.MENU_ITEM:
@@ -1328,7 +1439,7 @@ class Navigation:
     def _opens_controls(entity: DeviceEntity) -> bool:
         """Entities that open a combined control view directly on long press
         (rather than the button-menu used by lights/locks)."""
-        return (entity.is_media_player or entity.is_alarm or entity.is_climate
+        return (entity.is_media_player or entity.is_camera or entity.is_alarm or entity.is_climate
                 or entity.is_timer or entity.is_routine or entity.domain == "cover"
                 or (entity.domain == "fan" and entity.supports_fan_speed))
 
@@ -1338,6 +1449,8 @@ class Navigation:
         press still toggles)."""
         if entity.is_media_player:
             self._push(Frame(FrameKind.MEDIA, entity=entity))
+        elif entity.is_camera:
+            self._push(Frame(FrameKind.CAMERA, entity=entity))
         elif entity.is_alarm:
             self._push(Frame(FrameKind.ALARM, entity=entity))
         elif entity.is_climate:
@@ -1643,7 +1756,7 @@ class Navigation:
             # changes (timer remaining, target temp, active preset, toggle state).
             viewing_detail = (
                 frame.kind in (FrameKind.TIMER, FrameKind.CLIMATE_DETAIL, FrameKind.ENTITY_MENU,
-                               FrameKind.MEDIA, FrameKind.ALARM, FrameKind.FAN,
+                               FrameKind.MEDIA, FrameKind.CAMERA, FrameKind.ALARM, FrameKind.FAN,
                                FrameKind.AUTOMATION, FrameKind.SCRIPT)
                 and frame.entity is not None
                 and frame.entity.entity_id == entity_id
@@ -1668,17 +1781,24 @@ class Navigation:
                     return
 
     def tick(self) -> None:
-        """Re-render live tiles (active timers, and the home clock/date).
+        """Re-render live tiles (active timers, the home clock/date, cameras).
 
         Called ~once a second by a background ticker. Active timers on the
         current view count down; the home-screen clock/date tiles are redrawn
         only when their displayed text actually changes (so idle minutes cost no
-        USB writes). A no-op when nothing needs updating.
+        USB writes); cameras on screen refetch their snapshot once it's stale
+        (redrawing when it lands). A no-op when nothing needs updating.
         """
         with self._lock:
             if self._disconnected:
                 return
             frame = self.stack[-1]
+            for action in self.key_map.values():
+                if action.entity is not None and action.entity.is_camera:
+                    if action.kind is ActionKind.CAMERA_VIEW:
+                        self._camera_snapshot(action.entity, CAMERA_LIVE_S)
+                    elif action.kind is ActionKind.ENTITY:
+                        self._camera_snapshot(action.entity, CAMERA_TILE_S)
             if frame.kind is FrameKind.ROOM:
                 for key, action in self.key_map.items():
                     entity = action.entity

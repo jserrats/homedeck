@@ -304,6 +304,50 @@ class KeyRenderer:
         self._draw_label(draw, "Volume", y=int(self.h * 0.78), size=10, color=NAV_COLOR, max_lines=1)
         return img
 
+    def camera_device(self, entity: DeviceEntity, snapshot: Image.Image | None = None,
+                      favorite: bool = False) -> Image.Image:
+        """A camera's room tile: its latest snapshot (cover-fit) with the name on a
+        dark strip; a normal device tile until a snapshot arrives."""
+        if snapshot is None:
+            return self.device(entity, favorite=favorite)
+        img = ImageOps.fit(snapshot.convert("RGB"), (self.w, self.h))
+        draw = ImageDraw.Draw(img)
+        strip = int(self.h * 0.30)
+        draw.rectangle([0, self.h - strip, self.w, self.h], fill=(0, 0, 0))
+        self._draw_label(draw, entity.name, y=self.h - strip + 2, size=11, color=TEXT, max_lines=1)
+        if entity.status is Status.UNAVAILABLE:
+            self._draw_warning_badge(draw)
+        if favorite:
+            self._draw_favorite_border(draw)
+        return img
+
+    def camera_view(self, entity: DeviceEntity, snapshot: Image.Image | None,
+                    cols: int, rows: int) -> Image.Image:
+        """The full camera picture for a ``cols`` x ``rows`` block of keys.
+
+        The snapshot is letterboxed (not cropped) so the whole frame stays in
+        view; ``camera_tile`` cuts it into keys. Without a snapshot the block
+        shows the camera's icon and name in its middle.
+        """
+        size = (self.w * cols, self.h * rows)
+        if snapshot is not None:
+            return ImageOps.pad(snapshot.convert("RGB"), size, color=BG)
+        img = Image.new("RGB", size, BG)
+        draw = ImageDraw.Draw(img)
+        icon_name = icons.resolve_icon_name(entity.domain, entity.device_class, entity.explicit_icon,
+                                            state=entity.state)
+        draw.text((size[0] / 2, size[1] / 2 - self.h * 0.15), icons.glyph(icon_name),
+                  font=self._icon_font(int(self.h * 0.5)), fill=self._icon_color_for(entity), anchor="mm")
+        caption = entity.name if entity.status is not Status.UNAVAILABLE else f"{entity.name} — unavailable"
+        draw.text((size[0] / 2, size[1] / 2 + self.h * 0.25), caption,
+                  font=self._label_font(13), fill=TEXT, anchor="mm")
+        return img
+
+    def camera_tile(self, view: Image.Image, cell: tuple[int, int]) -> Image.Image:
+        """One key ``(row, col)`` cut from a ``camera_view`` picture."""
+        r, c = cell
+        return view.crop((c * self.w, r * self.h, (c + 1) * self.w, (r + 1) * self.h))
+
     def reserved_blank(self) -> Image.Image:
         """A solid tile in the special-folder band's contrasted background."""
         return Image.new("RGB", (self.w, self.h), RESERVED_BG)

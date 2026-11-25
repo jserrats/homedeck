@@ -888,6 +888,22 @@ def _entity_friendly_name(entity_id: str, reg_name: str | None, state_attrs: dic
     return entity_id.split(".", 1)[-1].replace("_", " ").title()
 
 
+def find_presence_sensors(states: dict[str, dict]) -> list[tuple[str, str]]:
+    """Every presence/occupancy ``binary_sensor`` in HA as (entity_id, name), by name.
+
+    Unlike ``build_rooms`` this ignores areas, so sensors not assigned to a
+    room are offered too (e.g. when picking the sensor the display follows).
+    """
+    sensors = [
+        (eid, _entity_friendly_name(eid, None, info.get("attributes") or {}))
+        for eid, info in states.items()
+        if domain_of(eid) == "binary_sensor"
+        and (info.get("attributes") or {}).get("device_class") in PRESENCE_DEVICE_CLASSES
+    ]
+    sensors.sort(key=lambda s: (s[1].lower(), s[0]))
+    return sensors
+
+
 def resolve_area_id(entity_entry: dict, devices_by_id: dict[str, dict]) -> str | None:
     """Effective area for an entity: its own area_id, else its device's area_id."""
     area_id = entity_entry.get("area_id")

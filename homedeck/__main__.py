@@ -17,7 +17,7 @@ from .config import Config
 from .export import ExportDisplay, export_views
 from .ha.calendar import Calendar
 from .ha.client import HaClient
-from .ha.model import DeviceEntity, Floor, Room, build_rooms, group_by_floor
+from .ha.model import DeviceEntity, Floor, Room, build_rooms, find_presence_sensors, group_by_floor
 from .ha.weather import Weather
 from .ui.navigation import Navigation
 
@@ -151,6 +151,14 @@ def run_deck(config: Config) -> int:
     initial_rotation = persisted if persisted in (0, 90, 180, 270) else config.rotation
     saved_brightness = saved.get("brightness")
     initial_brightness = saved_brightness if isinstance(saved_brightness, int) and 0 <= saved_brightness <= 100 else config.brightness
+    # The sensor the display follows: the one picked in Settings (None = picked
+    # "None"), else the configured default.
+    if "occupancy_entity" in saved:
+        persisted_occupancy = saved.get("occupancy_entity")
+        initial_occupancy = persisted_occupancy if isinstance(persisted_occupancy, str) else None
+    else:
+        initial_occupancy = config.occupancy_entity
+    occupancy = {"entity": initial_occupancy}  # swapped from the deck thread when re-picked
     deck = DeckController(brightness=initial_brightness, rotation_degrees=initial_rotation)
     renderer = KeyRenderer(deck.key_size)
 
@@ -177,6 +185,9 @@ def run_deck(config: Config) -> int:
         on_statistics=client.get_statistics, on_history=client.get_numeric_history,
         on_rotate=deck.cycle_rotation, on_brightness=deck.cycle_brightness,
         on_media_image=client.get_media_image,
+        on_presence_sensors=lambda: find_presence_sensors(client.get_states()),
+        on_occupancy=lambda eid: follow_occupancy(eid),
+        occupancy_entity=initial_occupancy,
         tz=tz,
     )
 
@@ -192,17 +203,26 @@ def run_deck(config: Config) -> int:
         elif s == "off":
             deck.set_display_on(False)
 
-    if config.occupancy_entity:
+    def follow_occupancy(entity_id: str | None) -> None:
+        """Make the display follow ``entity_id`` (None = always on) and apply its state now."""
+        occupancy["entity"] = entity_id
+        if entity_id is None:
+            deck.set_display_on(True)
+            logger.info("Display no longer follows an occupancy sensor")
+            return
         try:
-            current = client.get_states().get(config.occupancy_entity, {}).get("state", "")
+            current = client.get_states().get(entity_id, {}).get("state", "")
             apply_occupancy(current)
             logger.info("Display follows occupancy sensor %s (currently %s)",
-                        config.occupancy_entity, current or "unknown")
-        except Exception as exc:  # noqa: BLE001 - initial read is best-effort
-            logger.warning("Could not read initial occupancy state: %s", exc)
+                        entity_id, current or "unknown")
+        except Exception as exc:  # noqa: BLE001 - the initial read is best-effort
+            logger.warning("Could not read occupancy state of %s: %s", entity_id, exc)
+
+    if initial_occupancy:
+        follow_occupancy(initial_occupancy)
 
     def on_state_changed(entity_id: str, state: str, attributes: dict) -> None:
-        if config.occupancy_entity and entity_id == config.occupancy_entity:
+        if occupancy["entity"] and entity_id == occupancy["entity"]:
             apply_occupancy(state)  # may also be a visible entity, so don't return
         w = navigation.weather
         if w is not None and entity_id == w.entity_id:

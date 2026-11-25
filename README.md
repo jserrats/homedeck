@@ -161,6 +161,11 @@ has a slightly lighter background so it reads as a distinct zone:
   - **Brightness** — cycles the deck backlight through **20 → 40 → 60 → 80 → 100%**; the tile
     shows the current level and the choice **persists** to the state file (so it survives
     restarts). `HOMEDECK_BRIGHTNESS` sets the initial default.
+  - **Presence** — picks the presence/occupancy sensor the display follows (see below). It opens
+    a paginated list of every motion/occupancy/presence `binary_sensor` in Home Assistant, with
+    the current one highlighted; press a sensor to follow it, or **None** to stop following any
+    (display always on). **Back** leaves the choice unchanged. The choice persists to the state
+    file.
 
 Rooms are discovered automatically from HA areas; device→room mapping uses the entity registry
 with a device-registry fallback. Entities hidden in HA (the *Visible* toggle) and
@@ -175,12 +180,13 @@ floor-header tile per floor (ordered by floor level) — no extra level to drill
 a floor header collapses/expands** that floor's rooms in place (a chevron shows the state).
 Rooms with no floor appear under an "Other" header. If HA has no floors, rooms are listed flat.
 
-Set **`HOMEDECK_OCCUPANCY_ENTITY`** to an occupancy/presence entity (e.g.
-`binary_sensor.office_occupancy`) to have the deck's **display follow the room**: the backlight
+Pick an occupancy/presence sensor in **Settings → Presence** (or set
+**`HOMEDECK_OCCUPANCY_ENTITY`**, e.g. `binary_sensor.office_occupancy`, as the default until one
+is picked) to have the deck's **display follow the room**: the backlight
 turns **off when the sensor reads `off`** (room empty) and **back on when it reads `on`**,
 without losing the configured brightness. Transient `unavailable`/`unknown` states leave the
-display as-is, and the "off" state is preserved across a deck unplug/replug. Leave it unset to
-keep the display always on.
+display as-is, and the "off" state is preserved across a deck unplug/replug. With no sensor
+(**None**, or the variable unset and nothing picked) the display stays always on.
 
 HomeDeck talks to Home Assistant over the **WebSocket API** using a long-lived token, and
 updates keys live as states change. It runs on Linux (Raspberry Pi/Raspbian), macOS, and

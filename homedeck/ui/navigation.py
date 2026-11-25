@@ -95,6 +95,7 @@ class FrameKind(Enum):
     GRAPH = auto()          # numeric sensor: a chart of its recent readings
     TIMER = auto()
     SETTINGS = auto()
+    OCCUPANCY_PICKER = auto()  # single-select: which presence sensor the display follows
 
 
 @dataclass
@@ -121,6 +122,7 @@ class ActionKind(Enum):
     DATE = auto()           # live date + weekday tile (non-interactive)
     CLIMATE_TEMP = auto()  # a temperature sensor tile, labelled by its room
     SETTINGS_ITEM = auto()  # an action button inside the Settings folder
+    OCCUPANCY_CHOICE = auto()  # a presence sensor (or "None") in the occupancy picker
     FLOOR_HEADER = auto()  # non-interactive section label
     ENTITY = auto()
     MENU_ITEM = auto()     # an option in the long-press entity menu
@@ -196,6 +198,9 @@ class Navigation:
         on_rotate: Callable[[], None] | None = None,
         on_brightness: Callable[[], None] | None = None,
         on_media_image: Callable[[str], bytes | None] | None = None,
+        on_presence_sensors: Callable[[], list[tuple[str, str]]] | None = None,
+        on_occupancy: Callable[[str | None], None] | None = None,
+        occupancy_entity: str | None = None,
         tz: tzinfo | None = None,
     ) -> None:
         self.display = display
@@ -214,6 +219,12 @@ class Navigation:
         self.on_rotate = on_rotate
         self.on_brightness = on_brightness
         self.on_media_image = on_media_image  # fn(entity_picture_url) -> raw image bytes
+        # fn() -> [(entity_id, name)] of every presence sensor in HA, for the picker.
+        self.on_presence_sensors = on_presence_sensors
+        # fn(entity_id | None): the display should now follow this sensor (None = always on).
+        self.on_occupancy = on_occupancy
+        self.occupancy_entity = occupancy_entity  # sensor the display follows (None = always on)
+        self._occupancy_name: str | None = None   # its name, learned when picked
         self.tz = tz  # HA timezone for history clock labels (None = container local)
         self._media_art: dict[str, Image.Image] = {}   # entity_picture url -> decoded art
         self._art_inflight: set[str] = set()           # urls currently being fetched
@@ -302,6 +313,12 @@ class Navigation:
             # are already labelled by their day header.
             return self.renderer.calendar_event(
                 action.event, show_relative=bool((action.data or {}).get("today", True)))
+        if action.kind is ActionKind.OCCUPANCY_CHOICE:
+            d = action.data or {}
+            active = bool(d.get("active"))  # the followed sensor stands out in amber
+            return self.renderer.option_button(
+                d["icon"], d["label"], renderer_mod.ACCENT if active else renderer_mod.SETTINGS_ACCENT,
+                active=active)
         if action.kind is ActionKind.CALENDAR_TOGGLE:
             d = action.data or {}
             active = bool(d.get("active"))
@@ -556,6 +573,8 @@ class Navigation:
             return self._timer_key_map(frame)
         if frame.kind is FrameKind.SETTINGS:
             return self._settings_key_map(frame)
+        if frame.kind is FrameKind.OCCUPANCY_PICKER:
+            return self._occupancy_picker_key_map(frame)
         return self._home_key_map(frame)
 
     def _settings_key_map(self, frame: Frame) -> dict[int, Action]:
@@ -573,7 +592,69 @@ class Navigation:
             3: Action(ActionKind.SETTINGS_ITEM,
                       data={"action": "brightness", "label": f"Brightness\n{brightness}%",
                             "icon": "brightness-6", "color": renderer_mod.ACCENT}),
+            4: Action(ActionKind.SETTINGS_ITEM,
+                      data={"action": "occupancy", "label": f"Presence\n{self._occupancy_label()}",
+                            "icon": "motion-sensor" if self.occupancy_entity else "motion-sensor-off",
+                            "color": renderer_mod.SETTINGS_ACCENT}),
         }
+
+    def _occupancy_label(self) -> str:
+        """Name of the sensor the display follows, for the Settings tile."""
+        eid = self.occupancy_entity
+        if eid is None:
+            return "None"
+        for room in self.rooms:
+            for entity in room.entities:
+                if entity.entity_id == eid:
+                    return entity.name
+        if self._occupancy_name:
+            return self._occupancy_name
+        return eid.split(".", 1)[-1].replace("_", " ").title()
+
+    def _occupancy_picker_key_map(self, frame: Frame) -> dict[int, Action]:
+        """Single-select: one tile per presence sensor, the followed one
+        highlighted. Back and "None" (stop following) are on every page."""
+        sensors = (frame.data or {}).get("sensors", [])
+        tiles = [
+            Action(ActionKind.OCCUPANCY_CHOICE, data={
+                "entity_id": eid, "name": name, "label": name, "icon": "motion-sensor",
+                "active": eid == self.occupancy_entity,
+            })
+            for eid, name in sensors
+        ]
+        fixed = {
+            0: Action(ActionKind.BACK),
+            1: Action(ActionKind.OCCUPANCY_CHOICE, data={
+                "entity_id": None, "label": "None", "icon": "motion-sensor-off",
+                "active": self.occupancy_entity is None,
+            }),
+        }
+        return layout_page(tiles, self.display.key_count, fixed, frame.page)
+
+    def _presence_sensors(self) -> list[tuple[str, str]]:
+        """Presence sensors to offer: every one in HA, else those in the rooms."""
+        if self.on_presence_sensors is not None:
+            try:
+                return list(self.on_presence_sensors())
+            except Exception as exc:  # noqa: BLE001 - fall back to what is already loaded
+                logger.warning("Could not list presence sensors: %s", exc)
+        found = {e.entity_id: e.name for room in self.rooms for e in room.entities if e.is_presence}
+        return sorted(found.items(), key=lambda s: (s[1].lower(), s[0]))
+
+    def _select_occupancy(self, action: Action) -> None:
+        """Follow the pressed sensor (or none), persist it, and go back to Settings."""
+        d = action.data or {}
+        entity_id = d.get("entity_id")
+        with self._lock:
+            self.occupancy_entity = entity_id
+            self._occupancy_name = d.get("name")
+        state.save({**state.load(), "occupancy_entity": entity_id})
+        if self.on_occupancy is not None:
+            try:
+                self.on_occupancy(entity_id)
+            except Exception as exc:  # noqa: BLE001 - a failed setting must not crash the deck
+                logger.warning("Applying occupancy sensor %s failed: %s", entity_id, exc)
+        self._pop()
 
     def _history_tile(self, entity: DeviceEntity | None) -> Action:
         """A History option tile (opens the full-screen logbook when pressed)."""
@@ -1332,6 +1413,8 @@ class Navigation:
             self._push(Frame(FrameKind.SETTINGS))
         elif action.kind is ActionKind.SETTINGS_ITEM:
             self._run_setting(action)
+        elif action.kind is ActionKind.OCCUPANCY_CHOICE:
+            self._select_occupancy(action)
         elif action.kind in (ActionKind.WEATHER_DAY, ActionKind.WEATHER_CELL,
                              ActionKind.HISTORY_TITLE, ActionKind.HISTORY_EVENT,
                              ActionKind.TIMER_STATUS, ActionKind.CLIMATE_TEMP,
@@ -1657,6 +1740,9 @@ class Navigation:
 
     def _run_setting(self, action: Action) -> None:
         which = (action.data or {}).get("action")
+        if which == "occupancy":
+            self._push(Frame(FrameKind.OCCUPANCY_PICKER, data={"sensors": self._presence_sensors()}))
+            return
         callback = {"reload": self.on_reload, "rotate": self.on_rotate,
                     "brightness": self.on_brightness}.get(which)
         if callback is None:

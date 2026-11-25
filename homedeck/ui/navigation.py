@@ -1598,6 +1598,10 @@ class Navigation:
                 samples = samples_from_history(self.on_history(eid, tf.hours))
             except Exception as exc:  # noqa: BLE001 - the graph is best-effort
                 logger.warning("History fetch failed for %s: %s", eid, exc)
+            if samples:
+                # History only records changes, so the last reading still holds
+                # now; without this a sensor that held still draws a lone dot.
+                samples.append((time.time(), samples[-1][1]))
         unit = entity.attributes.get("unit_of_measurement", "")
         return build_series(samples, tf, unit)
 

@@ -148,6 +148,15 @@ def test_stat_labels_report_min_avg_max_with_units():
     assert values["Avg"] == "15 °C"
 
 
+def test_unchanged_sensor_keeps_its_start_of_window_reading():
+    # history answers a sensor that held still with one row stamped at the
+    # request's start time, which is a moment before the window build_series computes
+    series = _series([(NOW - 3600 - 0.05, 78.4)])
+    assert series is not None
+    assert series.samples == [(NOW - 3600, 78.4)]
+    assert series.latest == 78.4
+
+
 def test_stats_ignore_readings_outside_the_window():
     samples = [(NOW - 7200, 99.0), (NOW - 1800, 10.0), (NOW - 60, 20.0)]
     series = _series(samples)  # the 1h window excludes the 99
@@ -241,6 +250,15 @@ def test_short_windows_skip_statistics():
     nav, entity, calls = _nav(history=_rows())
     nav._fetch_series(entity, timeframe("1h"))
     assert calls == [("history", "sensor.t", 1)]
+
+
+def test_unchanged_sensor_draws_a_line_across_the_window():
+    # one history row, a moment before the window: the value held the whole hour
+    nav, entity, _ = _nav(history=[{"s": "78.4", "lu": time.time() - 3600 - 0.05}])
+    series = nav._fetch_series(entity, timeframe("1h"))
+    assert series is not None
+    cols = series.columns(8)
+    assert cols[0] == 78.4 and cols[-1] == 78.4  # held through to now, not a lone dot
 
 
 def test_long_windows_prefer_statistics():

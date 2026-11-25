@@ -25,6 +25,10 @@ from .model import _format_number, _parse_iso_datetime, _with_unit
 # Anything past this is milliseconds, not seconds (year 5138 in epoch seconds).
 _MILLIS_THRESHOLD = 1e11
 
+# How far before the window a reading may be stamped and still open it: covers
+# the gap between the fetch's start time and the window's (see build_series).
+_START_SLACK_S = 60.0
+
 
 @dataclass(frozen=True)
 class Timeframe:
@@ -236,10 +240,16 @@ def build_series(samples: list[tuple[float, float]], tf: Timeframe, unit: str = 
 
     A perfectly flat series gets its range padded, so it draws as a line through
     the middle of the panel instead of dividing by a zero-height range.
+
+    Readings stamped up to ``_START_SLACK_S`` before the window are moved onto
+    its start rather than dropped: history opens with the value in force at
+    the *request's* start time, which lands a hair before this window (computed
+    after the fetch) — and for a sensor that hasn't changed, it's the only row.
     """
     end = time.time() if now is None else now
     start = end - tf.hours * 3600
-    inside = sorted((s for s in samples if start <= s[0] <= end), key=lambda s: s[0])
+    inside = sorted(((max(when, start), value) for when, value in samples
+                     if start - _START_SLACK_S <= when <= end), key=lambda s: s[0])
     if not inside:
         return None
     values = [v for _, v in inside]

@@ -71,6 +71,8 @@ LONG_PRESS_S = 0.5
 # camera view, a slow refresh for the room tiles.
 CAMERA_LIVE_S = 1.0
 CAMERA_TILE_S = 10.0
+# With no key pressed for this long, the deck goes back to the home screen.
+IDLE_HOME_S = 300.0
 
 
 class FrameKind(Enum):
@@ -202,6 +204,7 @@ class Navigation:
         on_occupancy: Callable[[str | None], None] | None = None,
         occupancy_entity: str | None = None,
         tz: tzinfo | None = None,
+        idle_home_s: float = IDLE_HOME_S,
     ) -> None:
         self.display = display
         self.renderer = renderer
@@ -262,6 +265,9 @@ class Navigation:
         self._press_start: dict[int, float] = {}  # key -> press-down time, for long-press keys
         self._hold_timers: dict[int, threading.Timer] = {}  # key -> armed-feedback timer
         self._lock = threading.RLock()
+        # Seconds without a key press before returning home (0 = never).
+        self.idle_home_s = idle_home_s
+        self._last_activity = time.monotonic()
         self._disconnected = False
         self._clock_shown = ""  # last clock/date text drawn, so tick() only redraws on change
         self._date_shown = ""
@@ -1311,6 +1317,7 @@ class Navigation:
 
     def handle_press(self, key: int, pressed: bool) -> None:
         with self._lock:
+            self._last_activity = time.monotonic()
             action = self.key_map.get(key)
             if not pressed:
                 start = self._press_start.pop(key, None)
@@ -1879,6 +1886,8 @@ class Navigation:
         USB writes); cameras on screen refetch their snapshot once it's stale
         (redrawing when it lands). A no-op when nothing needs updating.
         """
+        if self._idle_return_home():
+            return
         with self._lock:
             if self._disconnected:
                 return
@@ -1903,6 +1912,24 @@ class Navigation:
                             self.display.set_image(key, self.renderer.timer_status(entity))
             elif frame.kind is FrameKind.HOME:
                 self._tick_clock()
+
+    def _idle_return_home(self) -> bool:
+        """Go back to the home screen's first page once the deck has sat idle.
+
+        Returns True when it navigated (the fresh render already covers this tick).
+        """
+        with self._lock:
+            if self.idle_home_s <= 0 or self._disconnected:
+                return False
+            if time.monotonic() - self._last_activity < self.idle_home_s:
+                return False
+            at_home = len(self.stack) == 1 and self.stack[0].page == 0
+            if at_home:
+                return False
+            self._last_activity = time.monotonic()  # don't re-render on every tick after
+        logger.info("Idle for %ds, returning to the home screen", self.idle_home_s)
+        self.home()
+        return True
 
     @staticmethod
     def _calendar_text(event: CalendarEvent | None) -> str:

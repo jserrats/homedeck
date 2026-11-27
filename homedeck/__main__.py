@@ -19,6 +19,7 @@ from .ha.calendar import Calendar
 from .ha.client import HaClient
 from .ha.model import DeviceEntity, Floor, Room, build_rooms, find_presence_sensors, group_by_floor
 from .ha.weather import Weather
+from .occupancy import OccupancyFollower
 from .ui.navigation import Navigation
 
 logger = logging.getLogger("homedeck")
@@ -189,30 +190,23 @@ def run_deck(config: Config) -> int:
         on_occupancy=lambda eid: follow_occupancy(eid),
         occupancy_entity=initial_occupancy,
         tz=tz,
+        idle_home_s=config.idle_home,
     )
 
-    def apply_occupancy(state_value: str) -> None:
-        """Follow the occupancy sensor: on when occupied, off when clear.
-
-        Other states (unavailable/unknown) leave the display untouched so a
-        flaky sensor never blanks the deck.
-        """
-        s = (state_value or "").lower()
-        if s == "on":
-            deck.set_display_on(True)
-        elif s == "off":
-            deck.set_display_on(False)
+    # Display on as soon as the sensor reports occupied; off only once it has
+    # reported clear for the configured grace period.
+    follower = OccupancyFollower(deck.set_display_on, off_delay=config.occupancy_off_delay)
 
     def follow_occupancy(entity_id: str | None) -> None:
         """Make the display follow ``entity_id`` (None = always on) and apply its state now."""
         occupancy["entity"] = entity_id
         if entity_id is None:
-            deck.set_display_on(True)
+            follower.stop_following()
             logger.info("Display no longer follows an occupancy sensor")
             return
         try:
             current = client.get_states().get(entity_id, {}).get("state", "")
-            apply_occupancy(current)
+            follower.apply(current)
             logger.info("Display follows occupancy sensor %s (currently %s)",
                         entity_id, current or "unknown")
         except Exception as exc:  # noqa: BLE001 - the initial read is best-effort
@@ -223,7 +217,7 @@ def run_deck(config: Config) -> int:
 
     def on_state_changed(entity_id: str, state: str, attributes: dict) -> None:
         if occupancy["entity"] and entity_id == occupancy["entity"]:
-            apply_occupancy(state)  # may also be a visible entity, so don't return
+            follower.apply(state)  # may also be a visible entity, so don't return
         w = navigation.weather
         if w is not None and entity_id == w.entity_id:
             navigation.update_weather(state, attributes)

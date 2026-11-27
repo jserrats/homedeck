@@ -183,10 +183,16 @@ Rooms with no floor appear under an "Other" header. If HA has no floors, rooms a
 Pick an occupancy/presence sensor in **Settings → Presence** (or set
 **`HOMEDECK_OCCUPANCY_ENTITY`**, e.g. `binary_sensor.office_occupancy`, as the default until one
 is picked) to have the deck's **display follow the room**: the backlight
-turns **off when the sensor reads `off`** (room empty) and **back on when it reads `on`**,
-without losing the configured brightness. Transient `unavailable`/`unknown` states leave the
+turns **off once the sensor has read `off` for 30 seconds** (room empty) and **back on as
+soon as it reads `on`**, without losing the configured brightness. The grace period rides out
+a sensor that briefly loses you when you sit still; set **`HOMEDECK_OCCUPANCY_OFF_DELAY`** to
+change it (seconds, `0` = immediately). Transient `unavailable`/`unknown` states leave the
 display as-is, and the "off" state is preserved across a deck unplug/replug. With no sensor
 (**None**, or the variable unset and nothing picked) the display stays always on.
+
+After **5 minutes with no key pressed**, the deck returns to the home screen on its own, so
+it never sits on a menu or a detail view. Set **`HOMEDECK_IDLE_HOME`** to change the timeout
+(seconds, `0` = never).
 
 HomeDeck talks to Home Assistant over the **WebSocket API** using a long-lived token, and
 updates keys live as states change. It runs on Linux (Raspberry Pi/Raspbian), macOS, and

@@ -10,6 +10,7 @@ def base_env(monkeypatch):
     monkeypatch.setenv("HA_URL", "ws://ha.local:8123/api/websocket")
     monkeypatch.setenv("HA_TOKEN", "token")
     for name in ("HOMEDECK_BRIGHTNESS", "HOMEDECK_WEATHER_ENTITY", "HOMEDECK_OCCUPANCY_ENTITY",
+                 "HOMEDECK_OCCUPANCY_OFF_DELAY", "HOMEDECK_IDLE_HOME",
                  "HOMEDECK_ROTATION", "HOMEDECK_AGENDA_DAYS"):
         monkeypatch.delenv(name, raising=False)
 
@@ -49,3 +50,21 @@ def test_agenda_days_rejects_nonsense(monkeypatch, raw, expected):
 def test_rotation_normalizes_to_quarter_turns(monkeypatch):
     monkeypatch.setenv("HOMEDECK_ROTATION", "100")
     assert Config.from_env().rotation == 90
+
+
+def test_occupancy_off_delay_defaults_to_30s():
+    assert Config.from_env().occupancy_off_delay == 30
+
+
+def test_occupancy_off_delay_is_configurable(monkeypatch):
+    monkeypatch.setenv("HOMEDECK_OCCUPANCY_OFF_DELAY", "0")
+    assert Config.from_env().occupancy_off_delay == 0
+
+
+def test_idle_home_defaults_to_5_minutes():
+    assert Config.from_env().idle_home == 300
+
+
+def test_idle_home_is_configurable(monkeypatch):
+    monkeypatch.setenv("HOMEDECK_IDLE_HOME", "0")
+    assert Config.from_env().idle_home == 0

@@ -17,9 +17,11 @@ class Config:
     brightness: int
     weather_entity: str | None
     occupancy_entity: str | None
+    occupancy_off_delay: int
     timezone: str | None
     rotation: int
     agenda_days: int
+    idle_home: int
 
     @classmethod
     def from_env(cls) -> "Config":
@@ -52,6 +54,9 @@ class Config:
         # Optional occupancy/presence entity: when set, the deck's display follows
         # it (on when occupied, off when clear).
         occupancy_entity = (os.environ.get("HOMEDECK_OCCUPANCY_ENTITY") or "").strip() or None
+        # Seconds the sensor must read clear before the display turns off (0 = at once).
+        occupancy_off_delay = _clamp_int(os.environ.get("HOMEDECK_OCCUPANCY_OFF_DELAY"),
+                                         default=30, lo=0, hi=3600)
         # Fallback timezone if HA's own time_zone can't be read; TZ also sets the
         # container's local time. Defaults to Europe/Madrid.
         timezone = (os.environ.get("HOMEDECK_TZ") or os.environ.get("TZ") or "Europe/Madrid").strip()
@@ -61,10 +66,14 @@ class Config:
         # column, so a longer horizon means more pages to step through.
         agenda_days = _clamp_int(os.environ.get("HOMEDECK_AGENDA_DAYS"),
                                  default=AGENDA_DAYS, lo=1, hi=60)
+        # Seconds without a key press before the deck returns to the home screen (0 = never).
+        idle_home = _clamp_int(os.environ.get("HOMEDECK_IDLE_HOME"), default=300, lo=0, hi=86400)
         return cls(
             ha_url=ha_url, ha_token=ha_token, brightness=brightness,
             weather_entity=weather_entity, occupancy_entity=occupancy_entity,
+            occupancy_off_delay=occupancy_off_delay,
             timezone=timezone, rotation=rotation, agenda_days=agenda_days,
+            idle_home=idle_home,
         )
 
 

@@ -16,6 +16,12 @@ from ..color import hs_to_rgb, kelvin_to_rgb, scale
 
 # Domains we surface on the deck.
 TOGGLE_DOMAINS = frozenset({"light", "switch", "input_boolean", "fan", "cover", "siren"})
+# Entities for which "power off the room" has an unambiguous, non-destructive
+# meaning. Covers are deliberately absent: powering off a room must not move a
+# blind or garage door. Automations/scripts are likewise not room appliances.
+POWER_OFF_DOMAINS = frozenset({
+    "light", "switch", "input_boolean", "fan", "siren", "climate", "media_player",
+})
 LOCK_DOMAIN = "lock"  # state-based control + long-press to open
 BUTTON_DOMAINS = frozenset({"button", "input_button"})  # momentary press (.press)
 TIMER_DOMAIN = "timer"  # shows remaining; press pauses/resumes; long-press opens detail
@@ -463,6 +469,12 @@ class DeviceEntity:
             if (self.state or "").lower() == "disarmed":
                 return self._alarm_preferred_arm_call()
             return self.alarm_disarm_call()
+        return None
+
+    def power_off_call(self) -> tuple[str, str, str, dict] | None:
+        """Return the service call used when powering off the entity's room."""
+        if self.domain in POWER_OFF_DOMAINS:
+            return (self.domain, "turn_off", self.entity_id, {})
         return None
 
     @property

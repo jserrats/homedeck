@@ -1326,10 +1326,15 @@ class Navigation:
         if pressed:
             if action is None:
                 return
-            # Long-press-capable entities (locks) defer to release so we can tell
-            # a short press from a long one; everything else fires immediately.
+            # Long-press-capable entities defer to release so we can tell a short
+            # press from a long one. Real room tiles do the same: tap opens the
+            # room, while hold powers its appliances off.
             if action.kind is ActionKind.ENTITY and action.entity is not None and action.entity.has_long_press:
                 self._arm_hold(key, action.entity)
+                return
+            if (action.kind is ActionKind.OPEN_ROOM and action.room is not None
+                    and not action.room.is_dynamic):
+                self._arm_hold(key, hint=("power", "Release to power off"))
                 return
             if action.kind is ActionKind.OPEN_CALENDAR:
                 self._arm_hold(key, hint=("calendar-check", "Release to pick"))
@@ -1347,6 +1352,13 @@ class Navigation:
                 self._push(Frame(FrameKind.CALENDAR_PICKER))  # choose which calendars feed the tile
             else:
                 self._open_calendar()
+            return
+        if action.kind is ActionKind.OPEN_ROOM and action.room is not None:
+            if (time.monotonic() - start) >= LONG_PRESS_S:
+                self._power_off_room(action.room)
+                self._restore_key(key)
+            else:
+                self._push(Frame(FrameKind.ROOM, room=action.room))
             return
         if action.kind is ActionKind.ENTITY and action.entity is not None:
             entity = action.entity
@@ -1518,6 +1530,11 @@ class Navigation:
         ]
         lights.sort(key=lambda e: e.name.lower())
         return lights
+
+    def _power_off_room(self, room: Room) -> None:
+        """Turn off every room entity for which powering off is well-defined."""
+        for entity in room.entities:
+            self._send(entity.power_off_call())
 
     def _menu_is_history_only(self, options: list[Action]) -> bool:
         """True when the menu offers nothing beyond Toggle and/or History — in

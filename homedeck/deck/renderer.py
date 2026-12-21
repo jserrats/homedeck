@@ -52,6 +52,7 @@ GRAPH_ACCENT = (125, 200, 247)   # sensor graph line (sky blue, matches weather)
 GRAPH_GRID = (52, 52, 60)        # faint horizontal gridlines behind the plot
 DOT_LIGHT = (255, 210, 0)        # room indicator: a light is on (yellow)
 DOT_PRESENCE = (168, 85, 247)    # room indicator: presence detected (purple)
+DOT_CLOSURE = OPEN               # room indicator: a door/window is open (orange)
 FAVORITE_BORDER = (249, 200, 218)  # pinned entity: border around its key (very light pink)
 
 # Icons for common HA climate preset modes (falls back to a generic tuner).
@@ -365,6 +366,7 @@ class KeyRenderer:
         accent: tuple[int, int, int] = ROOM_ACCENT,
         light_on: bool = False,
         presence: bool = False,
+        closure_open: bool = False,
         bg: tuple[int, int, int] = BG,
     ) -> Image.Image:
         img = Image.new("RGB", (self.w, self.h), bg)
@@ -376,6 +378,8 @@ class KeyRenderer:
         self._draw_label(draw, room.name, y=int(self.h * 0.64), size=13)
 
         dots = ([DOT_LIGHT] if light_on else []) + ([DOT_PRESENCE] if presence else [])
+        if closure_open:
+            dots.append(DOT_CLOSURE)
         self._draw_indicator_dots(draw, dots)
         return img
 

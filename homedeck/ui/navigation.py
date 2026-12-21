@@ -1524,7 +1524,11 @@ class Navigation:
         """Render a real room folder with its live indicator dots."""
         light_on = any(e.domain == "light" and e.status is Status.ON for e in room.entities)
         presence = any(e.is_presence and e.status is Status.ON for e in room.entities)
-        return self.renderer.room(room, accent=renderer_mod.ROOM_ACCENT, light_on=light_on, presence=presence)
+        closure_open = any(e.is_closure and e.closure_open() is True for e in room.entities)
+        return self.renderer.room(
+            room, accent=renderer_mod.ROOM_ACCENT, light_on=light_on,
+            presence=presence, closure_open=closure_open,
+        )
 
     def _collect_on_lights(self) -> list[DeviceEntity]:
         """All light entities currently on, across every room, sorted by name."""
@@ -1893,11 +1897,13 @@ class Navigation:
             return
         with self._lock:
             if frame.kind is FrameKind.HOME:
-                # A light/presence change updates the indicator dots on its room tile.
+                # A light/presence/closure change updates the indicator dots on its room tile.
                 for key, action in self.key_map.items():
                     if action.kind is ActionKind.OPEN_ROOM and not action.room.is_dynamic:
                         member = next((e for e in action.room.entities if e.entity_id == entity_id), None)
-                        if member is not None and (member.domain == "light" or member.is_presence):
+                        if member is not None and (
+                            member.domain == "light" or member.is_presence or member.is_closure
+                        ):
                             self.display.set_image(key, self._render_room_tile(action.room))
                 return
             for key, action in self.key_map.items():

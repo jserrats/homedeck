@@ -890,13 +890,27 @@ class Floor:
     rooms: list[Room] = field(default_factory=list)
 
 
-def _entity_friendly_name(entity_id: str, reg_name: str | None, state_attrs: dict) -> str:
-    """Best available human name: registry override -> friendly_name -> id slug."""
+def _entity_friendly_name(
+    entity_id: str,
+    reg_name: str | None,
+    state_attrs: dict,
+    original_name: str | None = None,
+    use_state_friendly_name: bool = True,
+) -> str:
+    """Return the entity name without HA's device-name prefix.
+
+    State ``friendly_name`` can be synthesized by Home Assistant from both the
+    device name and the entity name.  Prefer the entity registry's names so the
+    displayed label remains entity-only.
+    """
     if reg_name:
         return reg_name
-    fn = state_attrs.get("friendly_name")
-    if fn:
-        return fn
+    if original_name:
+        return original_name
+    if use_state_friendly_name:
+        fn = state_attrs.get("friendly_name")
+        if fn:
+            return fn
     return entity_id.split(".", 1)[-1].replace("_", " ").title()
 
 
@@ -977,7 +991,10 @@ def build_rooms(
         attrs = state_info.get("attributes", {}) or {}
         device = DeviceEntity(
             entity_id=entity_id,
-            name=_entity_friendly_name(entity_id, entry.get("name"), attrs),
+            name=_entity_friendly_name(
+                entity_id, entry.get("name"), attrs, entry.get("original_name"),
+                use_state_friendly_name=False,
+            ),
             domain=domain,
             state=state_info.get("state", "unavailable"),
             attributes=attrs,

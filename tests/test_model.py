@@ -106,9 +106,27 @@ def test_build_rooms_filters_and_groups():
     # diagnostic/config entities never appear
     assert "sensor.rssi" not in living_ids
     assert "switch.config" not in living_ids
-
     kitchen = next(r for r in rooms if r.area_id == "kitchen")
     assert [e.entity_id for e in kitchen.entities] == ["light.ceiling"]
+
+
+def test_entity_name_does_not_use_device_prefixed_state_friendly_name():
+    areas = [{"area_id": "living", "name": "Living Room"}]
+    entities = [{
+        "entity_id": "sensor.temperature",
+        "area_id": "living",
+        "original_name": "Temperature",
+    }]
+    states = {
+        "sensor.temperature": {
+            "state": "21",
+            "attributes": {"friendly_name": "Bedroom Temperature"},
+        }
+    }
+
+    rooms = build_rooms(areas, entities, [], states)
+
+    assert rooms[0].entities[0].name == "Temperature"
 
 
 def test_room_icon_passthrough():

@@ -141,7 +141,8 @@ class KeyRenderer:
             return CLIMATE_ICON  # active fan / climate -> sky blue
         return entity.icon_color() or STATUS_COLORS[entity.status]
 
-    def device(self, entity: DeviceEntity, favorite: bool = False) -> Image.Image:
+    def device(self, entity: DeviceEntity, favorite: bool = False,
+               area_name: str | None = None) -> Image.Image:
         img, draw = self._canvas()
         unavailable = entity.status is Status.UNAVAILABLE
         # Unavailable devices keep a readable dim icon and get a warning badge
@@ -155,6 +156,12 @@ class KeyRenderer:
         glyph = icons.glyph(icon_name)
         value = entity.display_value()
         icon_size, icon_cy = int(self.h * 0.46), int(self.h * 0.38)
+
+        # Special folders contain entities from multiple areas. Keep the
+        # entity name at the bottom, and use the top band for its area.
+        if area_name:
+            self._draw_label(draw, area_name, y=int(self.h * 0.08), size=9,
+                             color=NAV_COLOR, max_lines=1)
 
         if value is not None:
             # Readout tile: small icon up top, big value, name at the bottom.

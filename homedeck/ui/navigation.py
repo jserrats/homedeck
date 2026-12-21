@@ -367,7 +367,10 @@ class Navigation:
             if action.entity.is_camera:
                 return self.renderer.camera_device(
                     action.entity, self._camera_snapshot(action.entity, CAMERA_TILE_S), favorite=favorite)
-            return self.renderer.device(action.entity, favorite=favorite)
+            return self.renderer.device(
+                action.entity, favorite=favorite,
+                area_name=action.room.name if action.room is not None else None,
+            )
         if action.kind is ActionKind.MEDIA_ART:
             cell = tuple((action.data or {}).get("cell", (1, 1)))
             return self.renderer.media_art_tile(action.entity, self._media_art_for(action.entity), cell)
@@ -1207,10 +1210,13 @@ class Navigation:
         entities = room.entities if room else []
         # Automations and scripts are controllable, but they live on the room's
         # last page(s) rather than among the devices.
-        controls = [Action(ActionKind.ENTITY, entity=e) for e in entities
+        owner = self._room_for_entity if room is not None and room.is_dynamic else (lambda _e: None)
+        controls = [Action(ActionKind.ENTITY, entity=e, room=owner(e)) for e in entities
                     if e.is_controllable and not e.is_routine]
-        readouts = [Action(ActionKind.ENTITY, entity=e) for e in entities if not e.is_controllable]
-        routines = [Action(ActionKind.ENTITY, entity=e) for e in entities if e.is_routine]
+        readouts = [Action(ActionKind.ENTITY, entity=e, room=owner(e))
+                    for e in entities if not e.is_controllable]
+        routines = [Action(ActionKind.ENTITY, entity=e, room=owner(e))
+                    for e in entities if e.is_routine]
         if room is not None and not room.is_dynamic:
             # Favorites lead their own section; the sort is stable, so HA's order
             # holds within the pinned and unpinned groups.
@@ -1227,7 +1233,7 @@ class Navigation:
     def _security_key_map(self, frame: Frame) -> dict[int, Action]:
         """Security view: alarms, sirens, locks, closures and presence, one type per row."""
         groups = [
-            [Action(ActionKind.ENTITY, entity=e) for e in group]
+            [Action(ActionKind.ENTITY, entity=e, room=self._room_for_entity(e)) for e in group]
             for group in self._collect_security_groups()
         ]
         cols = getattr(self.display, "cols", 0)
@@ -1279,9 +1285,9 @@ class Navigation:
                 if entity.is_temperature_sensor:
                     temps.append(Action(ActionKind.CLIMATE_TEMP, entity=entity, room=room))
                 elif entity.domain == "fan":
-                    fans.append(Action(ActionKind.ENTITY, entity=entity))
+                    fans.append(Action(ActionKind.ENTITY, entity=entity, room=room))
                 elif entity.domain == "climate":
-                    thermostats.append(Action(ActionKind.ENTITY, entity=entity))
+                    thermostats.append(Action(ActionKind.ENTITY, entity=entity, room=room))
         temps.sort(key=lambda a: a.room.name.lower())
         fans.sort(key=lambda a: a.entity.name.lower())
         thermostats.sort(key=lambda a: a.entity.name.lower())
@@ -1530,6 +1536,13 @@ class Navigation:
         ]
         lights.sort(key=lambda e: e.name.lower())
         return lights
+
+    def _room_for_entity(self, entity: DeviceEntity) -> Room | None:
+        """Find the real area owning an entity shown in a special folder."""
+        for room in self.rooms:
+            if any(candidate.entity_id == entity.entity_id for candidate in room.entities):
+                return room
+        return None
 
     def _power_off_room(self, room: Room) -> None:
         """Turn off every room entity for which powering off is well-defined."""

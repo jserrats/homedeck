@@ -300,6 +300,21 @@ The image is published automatically by `.github/workflows/docker-publish.yml` o
 the built-in `GITHUB_TOKEN`. Make the package public (or `docker login ghcr.io` on the Pi) to
 pull it.
 
+### Production deployment
+
+The production Compose checkout is on SSH host `071`, at
+`/home/jserrats/homedeck/docker-compose.yml`. After a change is pushed to `main` and the
+GitHub Actions image build has completed, deploy the latest image with:
+
+```bash
+scripts/deploy.sh
+```
+
+The script SSHes to `071`, runs `docker compose pull`, recreates the service with
+`docker compose up -d --remove-orphans`, and prints the resulting service status. The host and
+remote directory can be overridden with `HOMEDECK_DEPLOY_HOST` and `HOMEDECK_DEPLOY_DIR`. The
+production user must have passwordless `sudo` permission for Docker.
+
 ## Linux / Raspberry Pi setup (without Docker)
 
 Install the USB libraries and a udev rule so the deck is accessible without root:
